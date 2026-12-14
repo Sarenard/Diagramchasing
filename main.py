@@ -1,34 +1,9 @@
 # on fait d'abord un peu hardcodé sur le lemme des 5
 
-"""
-diagram FiveLemma {
-    A1 -a1-> A2 -a2-> A3 -a3-> A4 -a4-> A5
-    B1 -b1-> B2 -b2-> B3 -b3-> B4 -b4-> B5
-
-    A1 -f1-> B1
-    A2 -f2-> B2
-    A3 -f3-> B3
-    A4 -f4-> B4
-    A5 -f5-> B5
-
-    exact(A1, A2, A3, A4, A5)
-    exact(B1, B2, B3, B4, B5)
-
-    commute_all_paths
-
-    surjective(f1)
-    iso(f2)
-    iso(f4)
-    injective(f5)
-
-    prove iso(f3)
-}
-"""
-
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Union
 
 @dataclass
 class Object:
@@ -41,10 +16,40 @@ class Arrow:
     name: str
 
 @dataclass(frozen=True)
+class Element:
+    name: str
+    obj: Object
+
+@dataclass(frozen=True)
+class Image:
+    arrow: Arrow
+    argument: "Term"
+
+Term = Union[Element, Image]
+
+@dataclass(frozen=True)
+class Equality:
+    left: Term
+    right: Term
+
+@dataclass(frozen=True)
+class Exists:
+    """Lie la variable dans toutes les propositions du corps."""
+
+    variable: Element
+    body: tuple["KnownFact", ...]
+
+KnownFact = Union[Equality, Exists]
+
+@dataclass(frozen=True)
 class Condition:
     kind: Literal["exact", "commute", "surjective", "iso", "injective"]
     arrows: tuple[Arrow, ...]
     split_at: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if self.kind == "exact" and len(self.arrows) != 2:
+            raise ValueError("An exactness condition requires exactly two arrows.")
 
     def commutation_paths(self) -> tuple[tuple[Arrow, ...], tuple[Arrow, ...]]:
         split_at = len(self.arrows) // 2 if self.split_at is None else self.split_at
@@ -55,6 +60,7 @@ class Diagram:
         self.objects = objects
         self.arrows = arrows
         self.conditions = conditions
+        self.known: list[KnownFact] = []
 
     def __repr__(self) -> str:
         objects = ", ".join(obj.name for obj in self.objects)
@@ -122,6 +128,26 @@ class Diagram:
                     self.conditions.append(Condition("commute", left + right, split_at))
                     known_relations.add(relation)
 
+    def solve(self, condition: Condition) -> bool:
+        if condition in self.conditions:
+            return True
+
+        match condition:
+            case Condition(kind="exact", arrows=(first, second)):
+                assert False, "TODO"
+            case Condition(kind="commute", arrows=arrows, split_at=split_at):
+                assert False, "Unreachable : already guarded"
+            case Condition(kind="iso", arrows=(arrow,)):
+                inj = self.solve(Condition("injective", arrows))
+                surj = self.solve(Condition("injective", arrows))
+                return inj and surj
+            case Condition(kind="surjective", arrows=(arrow,)):
+                assert False, "TODO"
+            case Condition(kind="injective", arrows=(arrow,)):
+                assert False, "TODO"
+
+        return False
+
 A1, A2, A3, A4, A5 = Object("A1"), Object("A2"), Object("A3"), Object("A4"), Object("A5")
 B1, B2, B3, B4, B5 = Object("B1"), Object("B2"), Object("B3"), Object("B4"), Object("B5")
 
@@ -146,8 +172,11 @@ diagramme_des_cinq = Diagram(
     [A1, A2, A3, A4, A5, B1, B2, B3, B4, B5],
     fleches,
     [
-        Condition("exact", tuple(fleches_par_nom[f"a{i}"] for i in range(1, 5))),
-        Condition("exact", tuple(fleches_par_nom[f"b{i}"] for i in range(1, 5))),
+        *[
+            Condition("exact", (fleches_par_nom[f"{row}{i}"], fleches_par_nom[f"{row}{i + 1}"]))
+            for row in ("a", "b")
+            for i in range(1, 4)
+        ],
         Condition("surjective", (fleches_par_nom["f1"],)),
         Condition("iso", (fleches_par_nom["f2"],)),
         Condition("iso", (fleches_par_nom["f4"],)),
@@ -157,6 +186,9 @@ diagramme_des_cinq = Diagram(
 
 diagramme_des_cinq.generate_all_commutations()
 
-objectif = Condition("iso", (fleches_par_nom["f3"],))
+objectif_inj = Condition("injective", (fleches_par_nom["f3"],))
+objectif_surj = Condition("surjective", (fleches_par_nom["f3"],))
+
+diagramme_des_cinq.solve(objectif_inj)
 
 print(diagramme_des_cinq)
